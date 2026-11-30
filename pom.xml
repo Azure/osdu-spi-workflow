@@ -59,7 +59,7 @@
     <!-- Patched Jackson 2 (third-party SDKs) and Jackson 3 (Spring Boot 4 default); these are the
          spring-boot-dependencies property names, so they also override the parent-managed BOMs -->
     <jackson-2-bom.version>2.21.8</jackson-2-bom.version>
-    <jackson-bom.version>3.1.8</jackson-bom.version>
+    <jackson-bom.version>3.1.9</jackson-bom.version>
     <!-- Logback CVE-2026-104721 (SiftingAppender) fixed in 1.6.5; Spring Boot 4.0.9 still manages 1.5.x -->
     <logback.version>1.6.5</logback.version>
     <!-- Guava CVE-2026-102554 fixed in 33.7.2-jre -->
