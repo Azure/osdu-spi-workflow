@@ -20,6 +20,7 @@ package org.opengroup.osdu.workflow.services;
 import static java.lang.String.format;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
@@ -44,6 +45,7 @@ import java.io.InputStreamReader;
 import java.net.URI;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import javax.ws.rs.HttpMethod;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -55,6 +57,7 @@ import org.opengroup.osdu.workflow.config.AirflowConfig;
 import org.opengroup.osdu.workflow.model.ClientResponse;
 import org.opengroup.osdu.workflow.provider.interfaces.IAirflowApiClient;
 import org.opengroup.osdu.workflow.service.AirflowV2WorkflowEngineExtension;
+import org.opengroup.osdu.workflow.service.AirflowV3WorkflowEngineExtension;
 
 @ExtendWith(MockitoExtension.class)
 public class IWorkflowEngineExtensionTest {
@@ -98,6 +101,41 @@ public class IWorkflowEngineExtensionTest {
   @Mock IAirflowApiClient airflowApiClient;
 
   @InjectMocks AirflowV2WorkflowEngineExtension engineExtension;
+
+  @Test
+  void getLatestTaskDetails_airflow3KeepsNativeSkipDetails() throws JacksonException {
+    String tasksEndpoint =
+        format("api/v2/dags/%s/dagRuns/%s/taskInstances", WORKFLOW_NAME, DAG_RUN_ID);
+    String xcomEntriesEndpoint = tasksEndpoint + "/" + LAST_TASK_ID + "/xcomEntries";
+    String skippedIds = """
+        {"provide_manifest_integrity_task":[{"id":"osdu:master-data--Well:missing-parent"}]}
+        """.strip();
+    String xcomKeys = """
+        {"xcom_entries":[{"key":"skipped_ids"},{"key":"skipped_ids_truncated"},
+                         {"key":"return_value"}]}
+        """;
+    Map<String, String> bodies = Map.of(
+        tasksEndpoint, readRespBodyFromFile(AIRFLOW_RESPONSES_TASK_INSTANCES_JSON).toString(),
+        xcomEntriesEndpoint, xcomKeys,
+        xcomEntriesEndpoint + "/skipped_ids", "{\"value\":" + skippedIds + "}",
+        xcomEntriesEndpoint + "/skipped_ids_truncated", "{\"value\":2}",
+        xcomEntriesEndpoint + "/return_value", "{\"value\":{\"other\":\"data\"}}");
+    doAnswer(
+            invocation -> {
+              String endpoint = invocation.getArgument(1);
+              assertTrue(bodies.containsKey(endpoint), () -> "Unexpected endpoint " + endpoint);
+              return ClientResponse.builder().responseBody(bodies.get(endpoint)).build();
+            })
+        .when(airflowApiClient)
+        .callAirflow(eq(HttpMethod.GET), anyString(), isNull(), isNull(), anyString());
+
+    ObjectNode details = (ObjectNode) new AirflowV3WorkflowEngineExtension(airflowApiClient)
+        .getLatestTaskDetails(WORKFLOW_NAME, DAG_RUN_ID);
+    JsonNode xcom = details.get("xcom");
+    assertEquals(skippedIds, xcom.get(SKIPPED_RECORDS_XCOM_KEY).textValue());
+    assertEquals("2", xcom.get("skipped_ids_truncated").textValue());
+    assertTrue(xcom.get("return_value").isNull());
+  }
 
   @Test
   void testGetLastDetails() throws JacksonException {
