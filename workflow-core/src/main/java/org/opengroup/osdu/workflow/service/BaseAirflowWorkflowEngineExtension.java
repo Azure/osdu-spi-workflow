@@ -68,8 +68,6 @@ public abstract class BaseAirflowWorkflowEngineExtension implements IWorkflowEng
   public static final String KEY_ELEMENT = "key";
   public static final String XCOM_VALUE = "value";
   public static final String XCOM_RESP = "xcom";
-  private static final String SKIPPED_IDS = "skipped_ids";
-  private static final String SKIPPED_IDS_TRUNCATED = "skipped_ids_truncated";
 
   private final ObjectMapper om = new ObjectMapper();
   private final IAirflowApiClient airflowApiClient;
@@ -188,12 +186,13 @@ public abstract class BaseAirflowWorkflowEngineExtension implements IWorkflowEng
           om.readValue(xcomValueResponse.getResponseBody().toString(), JsonNode.class)
               .path(XCOM_VALUE);
 
-      // Airflow 3 can return skip details as native JSON. Keep the response values as strings.
-      if ((SKIPPED_IDS.equals(xcomKey) && (xcomValue.isObject() || xcomValue.isArray()))
-          || (SKIPPED_IDS_TRUNCATED.equals(xcomKey) && xcomValue.isIntegralNumber())) {
-        xcomKeyVal.put(xcomKey, xcomValue.toString());
+      // Airflow 3 returns native JSON where Airflow 2 returned text.
+      if (xcomValue.isString()) {
+        xcomKeyVal.put(xcomKey, xcomValue.stringValue());
+      } else if (xcomValue.isNull() || xcomValue.isMissingNode()) {
+        xcomKeyVal.put(xcomKey, null);
       } else {
-        xcomKeyVal.put(xcomKey, xcomValue.isString() ? xcomValue.stringValue() : null);
+        xcomKeyVal.put(xcomKey, xcomValue.toString());
       }
     }
     return xcomKeyVal;

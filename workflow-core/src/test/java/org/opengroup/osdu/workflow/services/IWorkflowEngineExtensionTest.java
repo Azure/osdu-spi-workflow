@@ -103,7 +103,7 @@ public class IWorkflowEngineExtensionTest {
   @InjectMocks AirflowV2WorkflowEngineExtension engineExtension;
 
   @Test
-  void getLatestTaskDetails_airflow3KeepsNativeSkipDetails() throws JacksonException {
+  void getLatestTaskDetails_airflow3KeepsNativeXcomValues() throws JacksonException {
     String tasksEndpoint =
         format("api/v2/dags/%s/dagRuns/%s/taskInstances", WORKFLOW_NAME, DAG_RUN_ID);
     String xcomEntriesEndpoint = tasksEndpoint + "/" + LAST_TASK_ID + "/xcomEntries";
@@ -112,14 +112,73 @@ public class IWorkflowEngineExtensionTest {
         """.strip();
     String xcomKeys = """
         {"xcom_entries":[{"key":"skipped_ids"},{"key":"skipped_ids_truncated"},
-                         {"key":"return_value"}]}
+                         {"key":"record_ids"},{"key":"saved_record_ids"},{"key":"errors"},
+                         {"key":"errors_truncated"},{"key":"return_value"},
+                         {"key":"boolean_value"},{"key":"decimal_value"},{"key":"text_value"},
+                         {"key":"null_value"},{"key":"missing_value"}]}
         """;
-    Map<String, String> bodies = Map.of(
-        tasksEndpoint, readRespBodyFromFile(AIRFLOW_RESPONSES_TASK_INSTANCES_JSON).toString(),
-        xcomEntriesEndpoint, xcomKeys,
-        xcomEntriesEndpoint + "/skipped_ids", "{\"value\":" + skippedIds + "}",
-        xcomEntriesEndpoint + "/skipped_ids_truncated", "{\"value\":2}",
-        xcomEntriesEndpoint + "/return_value", "{\"value\":{\"other\":\"data\"}}");
+    stubAirflowResponses(Map.ofEntries(
+        Map.entry(tasksEndpoint, readRespBodyFromFile(AIRFLOW_RESPONSES_TASK_INSTANCES_JSON).toString()),
+        Map.entry(xcomEntriesEndpoint, xcomKeys),
+        Map.entry(xcomEntriesEndpoint + "/skipped_ids", "{\"value\":" + skippedIds + "}"),
+        Map.entry(xcomEntriesEndpoint + "/skipped_ids_truncated", "{\"value\":2}"),
+        Map.entry(xcomEntriesEndpoint + "/record_ids", "{\"value\":[\"well-1\"]}"),
+        Map.entry(xcomEntriesEndpoint + "/saved_record_ids", "{\"value\":{\"storage\":[\"well-1\"]}}"),
+        Map.entry(xcomEntriesEndpoint + "/errors", "{\"value\":[{\"message\":\"test error\"}]}"),
+        Map.entry(xcomEntriesEndpoint + "/errors_truncated", "{\"value\":3}"),
+        Map.entry(xcomEntriesEndpoint + "/return_value", "{\"value\":{\"other\":\"data\"}}"),
+        Map.entry(xcomEntriesEndpoint + "/boolean_value", "{\"value\":false}"),
+        Map.entry(xcomEntriesEndpoint + "/decimal_value", "{\"value\":1.25}"),
+        Map.entry(xcomEntriesEndpoint + "/text_value", "{\"value\":\"  already text  \"}"),
+        Map.entry(xcomEntriesEndpoint + "/null_value", "{\"value\":null}"),
+        Map.entry(xcomEntriesEndpoint + "/missing_value", "{}")));
+
+    ObjectNode details = (ObjectNode) new AirflowV3WorkflowEngineExtension(airflowApiClient)
+        .getLatestTaskDetails(WORKFLOW_NAME, DAG_RUN_ID);
+    JsonNode xcom = details.get("xcom");
+    assertXcomString(xcom, SKIPPED_RECORDS_XCOM_KEY, skippedIds);
+    assertXcomString(xcom, "skipped_ids_truncated", "2");
+    assertXcomString(xcom, "record_ids", "[\"well-1\"]");
+    assertXcomString(xcom, SAVED_RECORDS_XCOM_KEY, "{\"storage\":[\"well-1\"]}");
+    assertXcomString(xcom, "errors", "[{\"message\":\"test error\"}]");
+    assertXcomString(xcom, "errors_truncated", "3");
+    assertXcomString(xcom, "return_value", "{\"other\":\"data\"}");
+    assertXcomString(xcom, "boolean_value", "false");
+    assertXcomString(xcom, "decimal_value", "1.25");
+    assertXcomString(xcom, "text_value", "  already text  ");
+    assertTrue(xcom.path("null_value").isNull());
+    assertTrue(xcom.path("missing_value").isNull());
+  }
+
+  @Test
+  void getLatestTaskDetails_preservesExistingAirflow2TextAndSerializesAirflow3Json()
+      throws JacksonException {
+    String airflow2Tasks = format(TASK_INSTANCES, WORKFLOW_NAME, DAG_RUN_ID);
+    String airflow2Entries = format(XCOM_ENTRIES, WORKFLOW_NAME, DAG_RUN_ID, LAST_TASK_ID);
+    String airflow3Tasks = format("api/v2/dags/%s/dagRuns/%s/taskInstances", WORKFLOW_NAME, DAG_RUN_ID);
+    String airflow3Entries = airflow3Tasks + "/" + LAST_TASK_ID + "/xcomEntries";
+    String tasks = readRespBodyFromFile(AIRFLOW_RESPONSES_TASK_INSTANCES_JSON).toString();
+    String keys = "{\"xcom_entries\":[{\"key\":\"saved_record_ids\"}]}";
+    String recordId = "osdu:master-data--ActivityTemplate:CSDJ-ActivityTemplate-GC";
+    String savedIdsJson = "{\"process_single_manifest_file_task\":[\"" + recordId + "\"]}";
+    stubAirflowResponses(Map.of(
+        airflow2Tasks, tasks,
+        airflow2Entries, keys,
+        airflow2Entries + "/" + SAVED_RECORDS_XCOM_KEY,
+        readRespBodyFromFile(AIRFLOW_RESPONSES_XCOM_SAVED_RECORD_IDS_JSON).toString(),
+        airflow3Tasks, tasks,
+        airflow3Entries, keys,
+        airflow3Entries + "/" + SAVED_RECORDS_XCOM_KEY, "{\"value\":" + savedIdsJson + "}"));
+
+    ObjectNode airflow2 = (ObjectNode) engineExtension.getLatestTaskDetails(WORKFLOW_NAME, DAG_RUN_ID);
+    ObjectNode airflow3 = (ObjectNode) new AirflowV3WorkflowEngineExtension(airflowApiClient)
+        .getLatestTaskDetails(WORKFLOW_NAME, DAG_RUN_ID);
+    assertXcomString(airflow2.path("xcom"), SAVED_RECORDS_XCOM_KEY,
+        "{'process_single_manifest_file_task': ['" + recordId + "']}");
+    assertXcomString(airflow3.path("xcom"), SAVED_RECORDS_XCOM_KEY, savedIdsJson);
+  }
+
+  private void stubAirflowResponses(Map<String, String> bodies) {
     doAnswer(
             invocation -> {
               String endpoint = invocation.getArgument(1);
@@ -128,13 +187,12 @@ public class IWorkflowEngineExtensionTest {
             })
         .when(airflowApiClient)
         .callAirflow(eq(HttpMethod.GET), anyString(), isNull(), isNull(), anyString());
+  }
 
-    ObjectNode details = (ObjectNode) new AirflowV3WorkflowEngineExtension(airflowApiClient)
-        .getLatestTaskDetails(WORKFLOW_NAME, DAG_RUN_ID);
-    JsonNode xcom = details.get("xcom");
-    assertEquals(skippedIds, xcom.get(SKIPPED_RECORDS_XCOM_KEY).textValue());
-    assertEquals("2", xcom.get("skipped_ids_truncated").textValue());
-    assertTrue(xcom.get("return_value").isNull());
+  private static void assertXcomString(JsonNode xcom, String key, String expected) {
+    JsonNode value = xcom.path(key);
+    assertTrue(value.isString(), () -> key + " should be a string, got " + value);
+    assertEquals(expected, value.stringValue(), key);
   }
 
   @Test
