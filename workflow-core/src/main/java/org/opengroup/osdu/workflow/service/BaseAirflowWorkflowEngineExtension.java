@@ -183,9 +183,17 @@ public abstract class BaseAirflowWorkflowEngineExtension implements IWorkflowEng
       ClientResponse xcomValueResponse =
           airflowApiClient.callAirflow(HttpMethod.GET, xcomValueEndpoint, null, null, xcomValErrMsg);
       JsonNode xcomValue =
-          om.readValue(xcomValueResponse.getResponseBody().toString(), JsonNode.class);
+          om.readValue(xcomValueResponse.getResponseBody().toString(), JsonNode.class)
+              .path(XCOM_VALUE);
 
-      xcomKeyVal.put(xcomKey, xcomValue.get(XCOM_VALUE).textValue());
+      // Airflow 3 returns native JSON where Airflow 2 returned text.
+      if (xcomValue.isString()) {
+        xcomKeyVal.put(xcomKey, xcomValue.stringValue());
+      } else if (xcomValue.isNull() || xcomValue.isMissingNode()) {
+        xcomKeyVal.put(xcomKey, null);
+      } else {
+        xcomKeyVal.put(xcomKey, xcomValue.toString());
+      }
     }
     return xcomKeyVal;
   }
