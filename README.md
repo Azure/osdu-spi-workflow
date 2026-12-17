@@ -72,6 +72,7 @@ SPI Stack sets the service's environment from two places: the shared `osdu-confi
 | `PARTITION_SERVICE_ENDPOINT`<br>`http://partition/api/partition/v1` | Per-partition resource lookup |
 | `OSDU_ENTITLEMENTS_URL`<br>`http://entitlements/api/entitlements/v2` | Caller authorization |
 | `OSDU_ENTITLEMENTS_APPKEY`<br>`OBSOLETE` | Legacy key passed to the Entitlements client |
+| `AZURE_SYSTEM_AUTHORIZATIONPARTITION`<br>`PRIMARY_PARTITION` from `osdu-config` | Partition whose `service.workflow.system-admin` group may register and delete system workflows; they are refused when it is unset |
 | `COSMOSDB_DATABASE`<br>`osdu-db` | Database inside each partition's Cosmos DB account |
 | `COSMOSDB_SYSTEM_DATABASE`<br>`osdu-system-db` | System database for system workflows |
 | `OSDU_AIRFLOW_URL`<br>`http://airflow-api-server.platform.svc.cluster.local:8080/airflow` | Airflow endpoint for partitions without their own Airflow |
