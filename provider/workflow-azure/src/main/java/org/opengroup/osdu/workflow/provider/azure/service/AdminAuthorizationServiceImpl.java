@@ -14,6 +14,8 @@
 
 package org.opengroup.osdu.workflow.provider.azure.service;
 
+import com.azure.spring.cloud.autoconfigure.implementation.aad.filter.UserPrincipal;
+import java.util.regex.Pattern;
 import lombok.extern.slf4j.Slf4j;
 import org.opengroup.osdu.core.common.model.http.AppException;
 import org.opengroup.osdu.core.common.model.http.DpsHeaders;
@@ -21,6 +23,8 @@ import org.opengroup.osdu.core.common.provider.interfaces.IAuthorizationService;
 import org.opengroup.osdu.workflow.provider.interfaces.IAdminAuthorizationService;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -28,6 +32,8 @@ import org.springframework.util.StringUtils;
 @Component
 public class AdminAuthorizationServiceImpl implements IAdminAuthorizationService {
   static final String SYSTEM_ADMIN_GROUP = "service.workflow.system-admin";
+  private static final Pattern IDENTIFIER =
+      Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
 
   private final DpsHeaders headers;
   private final IAuthorizationService authorizationService;
@@ -61,15 +67,34 @@ public class AdminAuthorizationServiceImpl implements IAdminAuthorizationService
     } catch (AppException e) {
       // os-core-common reports a caller outside the group as 401.
       if (e.getError().getCode() == HttpStatus.UNAUTHORIZED.value()) {
+        log.warn("Refused system workflow request from {}: caller is not in {} in partition {}",
+            caller(), SYSTEM_ADMIN_GROUP, authorizationPartition);
         return false;
       }
       throw e;
     }
     if (!StringUtils.hasText(user)) {
+      log.warn("Refused system workflow request from {}: Entitlements returned no user for {} in partition {}",
+          caller(), SYSTEM_ADMIN_GROUP, authorizationPartition);
       return false;
     }
 
     headers.put(DpsHeaders.USER_EMAIL, user);
     return true;
+  }
+
+  // For the log only: the decision above rests on Entitlements, never on these claims.
+  private static String caller() {
+    final Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (authentication == null || !(authentication.getPrincipal() instanceof UserPrincipal)) {
+      return "oid=unknown app=unknown";
+    }
+    final UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+    final Object app = principal.getClaim("azp") != null ? principal.getClaim("azp") : principal.getClaim("appid");
+    return "oid=" + identifier(principal.getClaim("oid")) + " app=" + identifier(app);
+  }
+
+  private static String identifier(final Object claim) {
+    return claim instanceof String && IDENTIFIER.matcher((String) claim).matches() ? (String) claim : "unknown";
   }
 }

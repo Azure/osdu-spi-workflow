@@ -16,6 +16,7 @@ package org.opengroup.osdu.workflow.provider.azure.service;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertIterableEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -26,8 +27,20 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
+import com.azure.spring.cloud.autoconfigure.implementation.aad.filter.UserPrincipal;
+import com.nimbusds.jwt.JWTClaimsSet;
+import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.stream.Stream;
+import org.apache.logging.log4j.Level;
+import org.apache.logging.log4j.LogManager;
+import org.apache.logging.log4j.core.LogEvent;
+import org.apache.logging.log4j.core.Logger;
+import org.apache.logging.log4j.core.appender.AbstractAppender;
+import org.apache.logging.log4j.core.config.Configurator;
+import org.apache.logging.log4j.core.config.Property;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -53,6 +66,8 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.core.env.MutablePropertySources;
 import org.springframework.core.env.StandardEnvironment;
 import org.springframework.core.env.SystemEnvironmentPropertySource;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.web.authentication.preauth.PreAuthenticatedAuthenticationToken;
 import org.springframework.test.util.ReflectionTestUtils;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,6 +75,8 @@ class AdminAuthorizationServiceImplTest {
   private static final String GROUP = "service.workflow.system-admin";
   private static final String PARTITION = "opendes";
   private static final String USER = "caller-id";
+  private static final String OID = "11111111-2222-3333-4444-555555555555";
+  private static final String APP = "66666666-7777-8888-9999-000000000000";
 
   @Mock
   private IEntitlementsFactory entitlementsFactory;
@@ -75,12 +92,33 @@ class AdminAuthorizationServiceImplTest {
 
   private final DpsHeaders headers = new DpsHeaders();
 
+  private final List<String> warnings = new CopyOnWriteArrayList<>();
+  private final AbstractAppender capture =
+      new AbstractAppender("capture", null, null, true, Property.EMPTY_ARRAY) {
+        @Override
+        public void append(LogEvent event) {
+          if (event.getLevel() == Level.WARN) {
+            warnings.add(event.getMessage().getFormattedMessage());
+          }
+        }
+      };
+
   @BeforeEach
   void setUp() {
+    Configurator.setLevel(AdminAuthorizationServiceImpl.class.getName(), Level.WARN);
+    capture.start();
+    ((Logger) LogManager.getLogger(AdminAuthorizationServiceImpl.class)).addAppender(capture);
     ReflectionTestUtils.setField(authorizationService, "factory", entitlementsFactory);
     ReflectionTestUtils.setField(authorizationService, "jaxRsDpsLog", mock(JaxRsDpsLog.class));
     headers.put(DpsHeaders.AUTHORIZATION, "Bearer token");
     headers.put(DpsHeaders.USER_EMAIL, "RootUser");
+  }
+
+  @AfterEach
+  void tearDown() {
+    ((Logger) LogManager.getLogger(AdminAuthorizationServiceImpl.class)).removeAppender(capture);
+    capture.stop();
+    SecurityContextHolder.clearContext();
   }
 
   @Test
@@ -89,6 +127,7 @@ class AdminAuthorizationServiceImplTest {
 
     assertTrue(serviceFor(PARTITION).isDomainAdminServiceAccount());
     assertEquals(USER, headers.getUserEmail());
+    assertIterableEquals(List.of(), warnings);
   }
 
   @Test
@@ -124,6 +163,39 @@ class AdminAuthorizationServiceImplTest {
 
     assertFalse(serviceFor(PARTITION).isDomainAdminServiceAccount());
     assertEquals("RootUser", headers.getUserEmail());
+    assertIterableEquals(List.of("Refused system workflow request from oid=unknown app=unknown: "
+        + "caller is not in " + GROUP + " in partition " + PARTITION), warnings);
+  }
+
+  @Test
+  void refusalNamesTheCallerFromTheVerifiedClaims() throws Exception {
+    signedInAs(Map.of("oid", OID, "azp", APP));
+    entitlementsAnswers(401);
+
+    serviceFor(PARTITION).isDomainAdminServiceAccount();
+
+    assertIterableEquals(List.of("Refused system workflow request from oid=" + OID + " app=" + APP
+        + ": caller is not in " + GROUP + " in partition " + PARTITION), warnings);
+  }
+
+  @Test
+  void refusalNamesTheApplicationFromAV1Token() throws Exception {
+    signedInAs(Map.of("oid", OID, "appid", APP));
+    entitlementsAnswers(401);
+
+    serviceFor(PARTITION).isDomainAdminServiceAccount();
+
+    assertTrue(warnings.get(0).contains("oid=" + OID + " app=" + APP + ":"), warnings.get(0));
+  }
+
+  @Test
+  void claimsThatAreNotIdentifiersAreNotLogged() throws Exception {
+    signedInAs(Map.of("oid", "x\nRefused nothing", "azp", List.of(APP)));
+    entitlementsAnswers(401);
+
+    serviceFor(PARTITION).isDomainAdminServiceAccount();
+
+    assertTrue(warnings.get(0).contains("oid=unknown app=unknown:"), warnings.get(0));
   }
 
   @Test
@@ -140,6 +212,8 @@ class AdminAuthorizationServiceImplTest {
     callerHolds(user, GROUP);
 
     assertFalse(serviceFor(PARTITION).isDomainAdminServiceAccount());
+    assertIterableEquals(List.of("Refused system workflow request from oid=unknown app=unknown: "
+        + "Entitlements returned no user for " + GROUP + " in partition " + PARTITION), warnings);
   }
 
   @ParameterizedTest
@@ -193,6 +267,13 @@ class AdminAuthorizationServiceImplTest {
 
   private AdminAuthorizationServiceImpl serviceFor(String partition) {
     return new AdminAuthorizationServiceImpl(headers, authorizationService, partition);
+  }
+
+  private static void signedInAs(Map<String, Object> claims) {
+    JWTClaimsSet.Builder builder = new JWTClaimsSet.Builder();
+    claims.forEach(builder::claim);
+    SecurityContextHolder.getContext().setAuthentication(new PreAuthenticatedAuthenticationToken(
+        new UserPrincipal(null, null, builder.build()), null, List.of()));
   }
 
   private void callerHolds(String user, String... names) throws Exception {
