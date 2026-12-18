@@ -14,65 +14,87 @@
 
 package org.opengroup.osdu.workflow.provider.azure.service;
 
-
 import com.azure.spring.cloud.autoconfigure.implementation.aad.filter.UserPrincipal;
+import java.util.regex.Pattern;
+import lombok.extern.slf4j.Slf4j;
+import org.opengroup.osdu.core.common.model.http.AppException;
+import org.opengroup.osdu.core.common.model.http.DpsHeaders;
+import org.opengroup.osdu.core.common.provider.interfaces.IAuthorizationService;
 import org.opengroup.osdu.workflow.provider.interfaces.IAdminAuthorizationService;
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.http.HttpStatus;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
-import java.util.Map;
-
+@Slf4j
 @Component
 public class AdminAuthorizationServiceImpl implements IAdminAuthorizationService {
-  enum UserType {
-    REGULAR_USER,
-    GUEST_USER,
-    SERVICE_PRINCIPAL
+  static final String SYSTEM_ADMIN_GROUP = "service.workflow.system-admin";
+  private static final Pattern IDENTIFIER =
+      Pattern.compile("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}");
+
+  private final DpsHeaders headers;
+  private final IAuthorizationService authorizationService;
+  private final String authorizationPartition;
+
+  public AdminAuthorizationServiceImpl(
+      final DpsHeaders headers,
+      final IAuthorizationService authorizationService,
+      @Value("${azure.system.authorizationPartition:}") final String authorizationPartition) {
+    this.headers = headers;
+    this.authorizationService = authorizationService;
+    this.authorizationPartition = authorizationPartition;
   }
 
   @Override
   public boolean isDomainAdminServiceAccount() {
-    final Object principal = getUserPrincipal();
-
-    if (!(principal instanceof UserPrincipal)) {
+    if (!StringUtils.hasText(authorizationPartition)) {
+      log.error("azure.system.authorizationPartition is not set, refusing the system workflow request");
       return false;
     }
 
-    final UserPrincipal userPrincipal = (UserPrincipal) principal;
-    UserType type = getType(userPrincipal);
-    if (type == UserType.SERVICE_PRINCIPAL) {
-      return true;
+    // A copy, because the Airflow and file share lookups read the partition from the request's headers.
+    final DpsHeaders authorizationHeaders = DpsHeaders.createFromMap(headers.getHeaders());
+    authorizationHeaders.put(DpsHeaders.DATA_PARTITION_ID, authorizationPartition);
+    // Entitlements answers for the impersonated user when this header is present.
+    authorizationHeaders.getHeaders().remove(DpsHeaders.ON_BEHALF_OF);
+
+    final String user;
+    try {
+      user = authorizationService.authorizeAny(authorizationHeaders, SYSTEM_ADMIN_GROUP).getUser();
+    } catch (AppException e) {
+      // os-core-common reports a caller outside the group as 401.
+      if (e.getError().getCode() == HttpStatus.UNAUTHORIZED.value()) {
+        log.warn("Refused system workflow request from {}: caller is not in {} in partition {}",
+            caller(), SYSTEM_ADMIN_GROUP, authorizationPartition);
+        return false;
+      }
+      throw e;
     }
-    return false;
+    if (!StringUtils.hasText(user)) {
+      log.warn("Refused system workflow request from {}: Entitlements returned no user for {} in partition {}",
+          caller(), SYSTEM_ADMIN_GROUP, authorizationPartition);
+      return false;
+    }
+
+    headers.put(DpsHeaders.USER_EMAIL, user);
+    return true;
   }
 
-  /**
-   * The internal method to get the user principal.
-   *
-   * @return user principal
-   */
-  private Object getUserPrincipal() {
-    final Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-    return auth.getPrincipal();
+  // For the log only: the decision above rests on Entitlements, never on these claims.
+  private static String caller() {
+    final Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (authentication == null || !(authentication.getPrincipal() instanceof UserPrincipal)) {
+      return "oid=unknown app=unknown";
+    }
+    final UserPrincipal principal = (UserPrincipal) authentication.getPrincipal();
+    final Object app = principal.getClaim("azp") != null ? principal.getClaim("azp") : principal.getClaim("appid");
+    return "oid=" + identifier(principal.getClaim("oid")) + " app=" + identifier(app);
   }
 
-  /**
-   * Convenience method returning the type of user
-   *
-   * @param u user principal to check
-   * @return the user type
-   */
-  private UserType getType(UserPrincipal u) {
-    UserType type;
-    Map<String, Object> claims = u.getClaims();
-    if (claims != null && claims.get("upn") != null) {
-      type = UserType.REGULAR_USER;
-    } else if (claims != null && claims.get("unique_name") != null) {
-      type = UserType.GUEST_USER;
-    } else {
-      type = UserType.SERVICE_PRINCIPAL;
-    }
-    return type;
+  private static String identifier(final Object claim) {
+    return claim instanceof String && IDENTIFIER.matcher((String) claim).matches() ? (String) claim : "unknown";
   }
 }
