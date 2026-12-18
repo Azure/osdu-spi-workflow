@@ -1,5 +1,22 @@
 # Changelog
 
+## [2.0.1](https://github.com/Azure/osdu-spi-workflow/compare/v2.0.0...v2.0.1) (2026-12-18)
+
+
+### 🐛 Bug Fixes
+
+* **azure:** Authorize system workflow writes through entitlements ([34fdb21](https://github.com/Azure/osdu-spi-workflow/commit/34fdb21ab8608ec3303962dd9777450c0268d93c))
+* **azure:** Authorize system workflow writes through entitlements ([fd7017b](https://github.com/Azure/osdu-spi-workflow/commit/fd7017bc7c14f071bdbcaab6235599abb8e7f1ca))
+* **azure:** Log refused system workflow requests ([d25e8a5](https://github.com/Azure/osdu-spi-workflow/commit/d25e8a5a0908e47b1919ac906f5fe0fa48038c33))
+
+
+### 🔧 Miscellaneous
+
+* Sync template updates ([5b46167](https://github.com/Azure/osdu-spi-workflow/commit/5b4616778d89b10fcdc341c7e1dd8dabc2b69793))
+* Sync template updates ([c555a01](https://github.com/Azure/osdu-spi-workflow/commit/c555a01406e2ca158563c91ab466d2f8652c3d25))
+* **template-sync:** Sync template updates (updated 2026-12-13) ([8876aed](https://github.com/Azure/osdu-spi-workflow/commit/8876aed6257888d8bf5b9c692b2800cb4845172c))
+* **template-sync:** Sync template updates (updated 2026-12-18) ([ae38ecb](https://github.com/Azure/osdu-spi-workflow/commit/ae38ecbd2e199835312f025cd873ba620ae43ae0))
+
 ## [2.0.0](https://github.com/Azure/osdu-spi-workflow/compare/v1.3.1...v2.0.0) (2026-12-01)
 
 
