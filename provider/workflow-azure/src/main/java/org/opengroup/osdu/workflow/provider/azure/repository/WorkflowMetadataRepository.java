@@ -89,7 +89,7 @@ public class WorkflowMetadataRepository implements IWorkflowMetadataRepository {
 
   @Override
   public WorkflowMetadata getWorkflow(final String workflowName) {
-    String cacheKey = String.format("%s-%s", dpsHeaders.getPartitionId(), workflowName);
+    String cacheKey = WorkflowMetadataCacheKey.forTenant(dpsHeaders.getPartitionId(), workflowName);
     WorkflowMetadata workflowMetadata = workflowMetadataCache.get(cacheKey);
     if (workflowMetadata != null) {
       return workflowMetadata;
@@ -115,7 +115,7 @@ public class WorkflowMetadataRepository implements IWorkflowMetadataRepository {
 
   @Override
   public void deleteWorkflow(String workflowName) {
-      String cacheKey = String.format("%s-%s", dpsHeaders.getPartitionId(), workflowName);
+      String cacheKey = WorkflowMetadataCacheKey.forTenant(dpsHeaders.getPartitionId(), workflowName);
       workflowMetadataCache.delete(cacheKey);
       cosmosStore.deleteItem(
           dpsHeaders.getPartitionId(),
