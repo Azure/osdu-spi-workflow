@@ -121,6 +121,13 @@ spi service reset workflow
 
 ## Service notes
 
+**Metadata cache.** Tenant and system workflow metadata use separate cache
+namespaces with length-delimited key components. Reads and deletes use the same
+scoped identity; existing entries under earlier formats are ignored and expire
+according to the configured TTL. During upgrades, quiesce metadata writes until
+all replicas use the new format, since different formats invalidate independently.
+No Redis-wide flush or persisted-data migration is required.
+
 **Airflow version.** SPI Stack runs Airflow 3.2.2 in the `platform` namespace, and `OSDU_AIRFLOW_URL` points the service at its API server. The provider picks its Airflow client from `OSDU_AIRFLOW_VERSION`, which defaults to `airflow2`: the `api/v1` REST API with basic auth from `OSDU_AIRFLOW_USERNAME` and `OSDU_AIRFLOW_PASSWORD`. The Airflow 3 client (`api/v2` with JWT auth) runs only when `OSDU_AIRFLOW_VERSION` is `airflow3` and `OSDU_AIRFLOW_AIRFLOW3_URL`, `OSDU_AIRFLOW_AIRFLOW3_USERNAME`, and `OSDU_AIRFLOW_AIRFLOW3_PASSWORD` are set. The stack file sets none of these. The `OSDU_AIRFLOW_VERSION2_ENABLED` it does set is a legacy toggle this provider does not read.
 
 **DAG content.** With `IGNORE_DAGCONTENT` on, registering a workflow whose `registrationInstructions` carry `dagContent` fails with `403`. The service stores only the workflow's metadata, so the DAG must already be deployed to Airflow. `IGNORE_CUSTOMOPERATORCONTENT` does the same for custom operators.
