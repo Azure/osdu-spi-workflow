@@ -54,6 +54,8 @@ public class WorkflowSystemMetadataRepositoryTest {
   private static final String DATABASE_NAME = "someDbName";
   private static final String WORKFLOW_METADATA_COLLECTION = "someCollection";
   private static final String WORKFLOW_NAME = "HelloWorld";
+  private static final String WORKFLOW_METADATA_CACHE_KEY =
+      WorkflowMetadataCacheKey.forSystem(WORKFLOW_NAME);
   private static final String INPUT_WORKFLOW_METADATA_WITH_DAG_CONTENT = "{\n" +
       "    \"workflowId\": \"foo\",\n" +
       "    \"workflowName\": \"HelloWorld\",\n" +
@@ -239,7 +241,7 @@ public class WorkflowSystemMetadataRepositoryTest {
         eq(WORKFLOW_NAME), eq(WORKFLOW_NAME), eq(WorkflowMetadataDoc.class)))
         .thenReturn(Optional.of(workflowMetadataDoc));
     final WorkflowMetadata response = workflowSystemMetadataRepository.getSystemWorkflow(WORKFLOW_NAME);
-    verify(workflowMetadataCache).get(eq(WORKFLOW_NAME));
+    verify(workflowMetadataCache).get(eq(WORKFLOW_METADATA_CACHE_KEY));
     verify(cosmosStore).findItem(eq(DATABASE_NAME), eq(WORKFLOW_METADATA_COLLECTION),
         eq(WORKFLOW_NAME), eq(WORKFLOW_NAME), eq(WorkflowMetadataDoc.class));
     verify(cosmosConfig).getSystemdatabase();
@@ -250,9 +252,9 @@ public class WorkflowSystemMetadataRepositoryTest {
   @Test
   public void testGetSystemWorkflowWithExistingWorkflowId_workflowMetadataPresentInCache() throws Exception {
     final WorkflowMetadata workflowMetadata = OBJECT_MAPPER.readValue(OUTPUT_GET_WORKFLOW_METADATA_WITH_DAG_CONTENT, WorkflowMetadata.class);
-    when(workflowMetadataCache.get(eq(WORKFLOW_NAME))).thenReturn(workflowMetadata);
+    when(workflowMetadataCache.get(eq(WORKFLOW_METADATA_CACHE_KEY))).thenReturn(workflowMetadata);
     final WorkflowMetadata response = workflowSystemMetadataRepository.getSystemWorkflow(WORKFLOW_NAME);
-    verify(workflowMetadataCache).get(eq(WORKFLOW_NAME));
+    verify(workflowMetadataCache).get(eq(WORKFLOW_METADATA_CACHE_KEY));
     verify(cosmosStore, times(0)).findItem(any(), any(), any(), any(), any(), any());
     verify(cosmosConfig, times(0)).getDatabase();
     verify(cosmosConfig, times(0)).getWorkflowMetadataCollection();
@@ -269,7 +271,7 @@ public class WorkflowSystemMetadataRepositoryTest {
     Assertions.assertThrows(WorkflowNotFoundException.class, () -> {
       workflowSystemMetadataRepository.getSystemWorkflow(WORKFLOW_NAME);
     });
-    verify(workflowMetadataCache).get(eq(WORKFLOW_NAME));
+    verify(workflowMetadataCache).get(eq(WORKFLOW_METADATA_CACHE_KEY));
     verify(cosmosStore, times(1)).findItem(eq(DATABASE_NAME), eq(WORKFLOW_METADATA_COLLECTION),
         eq(WORKFLOW_NAME), eq(WORKFLOW_NAME), eq(WorkflowMetadataDoc.class));
     verify(cosmosConfig).getSystemdatabase();
@@ -337,7 +339,7 @@ public class WorkflowSystemMetadataRepositoryTest {
         eq(WORKFLOW_NAME), eq(WORKFLOW_NAME));
     verify(cosmosConfig).getSystemdatabase();
     verify(cosmosConfig).getWorkflowMetadataCollection();
-    verify(workflowMetadataCache, times(2)).delete(eq(WORKFLOW_NAME));
+    verify(workflowMetadataCache, times(2)).delete(eq(WORKFLOW_METADATA_CACHE_KEY));
   }
 
   private void testCreateWorkflowWithoutPartitionId(WorkflowMetadata inputWorkflowMetadata,

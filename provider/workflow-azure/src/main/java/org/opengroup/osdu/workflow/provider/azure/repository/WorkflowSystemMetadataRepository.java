@@ -59,7 +59,8 @@ public class WorkflowSystemMetadataRepository implements IWorkflowSystemMetadata
 
   @Override
   public WorkflowMetadata getSystemWorkflow(final String workflowName) {
-    WorkflowMetadata workflowMetadata = workflowMetadataCache.get(workflowName);
+    String cacheKey = WorkflowMetadataCacheKey.forSystem(workflowName);
+    WorkflowMetadata workflowMetadata = workflowMetadataCache.get(cacheKey);
     if (workflowMetadata != null) {
       return workflowMetadata;
     }
@@ -77,7 +78,7 @@ public class WorkflowSystemMetadataRepository implements IWorkflowSystemMetadata
       throw new WorkflowNotFoundException(errorMessage);
     }
     workflowMetadata = buildWorkflowMetadata(workflowSystemMetadataDoc.get());
-    workflowMetadataCache.put(workflowName, workflowMetadata);
+    workflowMetadataCache.put(cacheKey, workflowMetadata);
     return workflowMetadata;
   }
 
@@ -106,7 +107,8 @@ public class WorkflowSystemMetadataRepository implements IWorkflowSystemMetadata
 
   @Override
   public void deleteSystemWorkflow(String workflowName) {
-      workflowMetadataCache.delete(workflowName);
+      String cacheKey = WorkflowMetadataCacheKey.forSystem(workflowName);
+      workflowMetadataCache.delete(cacheKey);
       cosmosStore.deleteItem(
         cosmosConfig.getSystemdatabase(),
         cosmosConfig.getWorkflowMetadataCollection(),
@@ -115,7 +117,7 @@ public class WorkflowSystemMetadataRepository implements IWorkflowSystemMetadata
       );
     // making sure to delete it from the cache in case there are scenarios where the key gets added
     // back to the workflow metadata cache when a GET request is called while deleting the item from cosmos
-    workflowMetadataCache.delete(workflowName);
+    workflowMetadataCache.delete(cacheKey);
   }
 
   @Override

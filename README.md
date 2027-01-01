@@ -72,6 +72,7 @@ SPI Stack sets the service's environment from two places: the shared `osdu-confi
 | `PARTITION_SERVICE_ENDPOINT`<br>`http://partition/api/partition/v1` | Per-partition resource lookup |
 | `OSDU_ENTITLEMENTS_URL`<br>`http://entitlements/api/entitlements/v2` | Caller authorization |
 | `OSDU_ENTITLEMENTS_APPKEY`<br>`OBSOLETE` | Legacy key passed to the Entitlements client |
+| `AZURE_SYSTEM_AUTHORIZATIONPARTITION`<br>`PRIMARY_PARTITION` from `osdu-config` | Partition whose `service.workflow.system-admin` group may register and delete system workflows; they are refused when it is unset |
 | `COSMOSDB_DATABASE`<br>`osdu-db` | Database inside each partition's Cosmos DB account |
 | `COSMOSDB_SYSTEM_DATABASE`<br>`osdu-system-db` | System database for system workflows |
 | `OSDU_AIRFLOW_URL`<br>`http://airflow-api-server.platform.svc.cluster.local:8080/airflow` | Airflow endpoint for partitions without their own Airflow |
@@ -119,6 +120,13 @@ spi service reset workflow
 ```
 
 ## Service notes
+
+**Metadata cache.** Tenant and system workflow metadata use separate cache
+namespaces with length-delimited key components. Reads and deletes use the same
+scoped identity; existing entries under earlier formats are ignored and expire
+according to the configured TTL. During upgrades, quiesce metadata writes until
+all replicas use the new format, since different formats invalidate independently.
+No Redis-wide flush or persisted-data migration is required.
 
 **Airflow version.** SPI Stack runs Airflow 3.2.2 in the `platform` namespace, and `OSDU_AIRFLOW_URL` points the service at its API server. The provider picks its Airflow client from `OSDU_AIRFLOW_VERSION`, which defaults to `airflow2`: the `api/v1` REST API with basic auth from `OSDU_AIRFLOW_USERNAME` and `OSDU_AIRFLOW_PASSWORD`. The Airflow 3 client (`api/v2` with JWT auth) runs only when `OSDU_AIRFLOW_VERSION` is `airflow3` and `OSDU_AIRFLOW_AIRFLOW3_URL`, `OSDU_AIRFLOW_AIRFLOW3_USERNAME`, and `OSDU_AIRFLOW_AIRFLOW3_PASSWORD` are set. The stack file sets none of these. The `OSDU_AIRFLOW_VERSION2_ENABLED` it does set is a legacy toggle this provider does not read.
 

@@ -187,7 +187,8 @@ public class WorkflowMetadataRepositoryTest {
 
   private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
-  private static final String WORKFLOW_METADATA_CACHE_KEY = String.format("%s-%s", PARTITION_ID, WORKFLOW_NAME);
+  private static final String WORKFLOW_METADATA_CACHE_KEY =
+      WorkflowMetadataCacheKey.forTenant(PARTITION_ID, WORKFLOW_NAME);
 
   @Mock
   private CosmosConfig cosmosConfig;
